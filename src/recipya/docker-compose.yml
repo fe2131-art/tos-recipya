@@ -1,0 +1,250 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Recipya image
+    # (reaper99/recipya on
+    # Docker Hub, the upstream
+    # project's own image,
+    # linked from the upstream
+    # Docker installation
+    # docs), version-pinned to
+    # the v1.2.2 tag for amd64
+    # and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. The image is
+    # bundled unmodified.
+    # Recipya is GPL-3.0
+    # licensed, bundled
+    # dependencies under their
+    # own licences, and the
+    # Recipya name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It
+    # is a recipe manager web
+    # app in one container on
+    # this one port. There is
+    # no external database:
+    # recipes, images and
+    # settings persist as files
+    # (SQLite) in the TOS data
+    # folder (below).
+    image: reaper99/recipya:v1.2.2
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /data and,
+    # with HOME=/data below,
+    # Recipya keeps everything
+    # under /data/.config/
+    # Recipya: config.json
+    # (seeded by the wrapper on
+    # first start, see below),
+    # Database (recipya.db and
+    # the downloaded fdc.db
+    # nutrition database),
+    # Images, Videos, Backup
+    # and Logs. Privacy: anyone
+    # who can read the app data
+    # folder can read the
+    # recipes and the config
+    # (including any SendGrid
+    # or Azure keys the
+    # administrator stores
+    # there); keep the folder
+    # private and back it up.
+    # Deleting the app data
+    # folder deletes all data
+    # and accounts (disclosed
+    # in all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Web UI only (8078 inside
+    # the container, the port
+    # in the seeded
+    # config.json; the image
+    # EXPOSEs 8080 but the app
+    # itself serves the
+    # configured port, verified
+    # live) at
+    # http://<NAS>:18471. This
+    # is the only published
+    # port. Authentication: no
+    # fixed default credential;
+    # the first account
+    # registered becomes the
+    # administrator, so the
+    # administrator must
+    # register immediately after
+    # first start, before anyone
+    # else on the network can
+    # claim that account, and
+    # then disable new signups
+    # in Settings (signups stay
+    # open until then; both
+    # verified live). The web
+    # UI is unencrypted plain
+    # HTTP, so credentials and
+    # recipes are readable on
+    # the network path: trusted
+    # LAN only, never expose it
+    # to the internet (see the
+    # .lang, disclosed in all
+    # 26 languages).
+    ports:
+      - "18471:8078"
+    # HOME=/data puts the app
+    # data under the mounted
+    # TOS folder (above).
+    # Only the timezone, HOME
+    # and a loopback proxy
+    # bypass are set; no
+    # credential is packaged
+    # and no SendGrid or Azure
+    # key is configured.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/data
+      - no_proxy=127.0.0.1,localhost
+    # user: "1000:1000" is
+    # explicit. The upstream
+    # image declares
+    # USER root:root and its
+    # compose example stores
+    # data under
+    # /root/.config/Recipya,
+    # but the binary only needs
+    # a writable HOME: with
+    # HOME=/data it runs
+    # unprivileged as
+    # 1000:1000 and files in
+    # the data folder stay
+    # owned by the NAS admin
+    # user instead of root. The
+    # image has no privilege
+    # drop tool (BusyBox
+    # setpriv has no --reuid
+    # option and there is no
+    # su-exec or python,
+    # verified live), so the
+    # wrapper below also runs
+    # as 1000:1000 and only
+    # seeds config.json. No
+    # privileged mode, host
+    # networking or device
+    # access is needed (8078
+    # is above the privileged
+    # port range).
+    user: "1000:1000"
+    # Third-party API
+    # disclosure: on first
+    # start Recipya downloads
+    # the FDC nutrition
+    # database (about 65 MB
+    # zip, about 200 MB
+    # stored) from GitHub
+    # (media.githubusercontent
+    # .com, the reaper47/
+    # recipya repository) and
+    # exits if that download
+    # fails, so first start
+    # needs internet access;
+    # it also checks GitHub
+    # for a new release every
+    # three days. Importing a
+    # recipe from the web
+    # fetches the URL the user
+    # specifies (some sites
+    # through their own APIs),
+    # and the Mealie, Tandoor
+    # and Nextcloud Cookbook
+    # imports connect only to
+    # the server the user
+    # specifies. Registration
+    # and password reset
+    # attempt a SendGrid API
+    # call even when no
+    # SendGrid key is
+    # configured; email is
+    # sent through SendGrid
+    # only if the administrator
+    # configures a key in
+    # Settings. Azure AI
+    # Document Intelligence
+    # OCR is used only if the
+    # administrator configures
+    # its endpoint and key in
+    # Settings, sending recipe
+    # images or PDFs to Azure.
+    # No analytics or
+    # telemetry. This is
+    # disclosed in the .lang
+    # in all 26 languages.
+    # Wrapper: seed
+    # config.json on first
+    # start only (port 8078,
+    # autologin off, signups
+    # open so the first
+    # administrator account can
+    # be registered, no
+    # SendGrid or Azure keys),
+    # never overwrite an
+    # existing one, then exec
+    # the upstream binary
+    # exactly as the image
+    # entrypoint does
+    # (/app/recipya s). The
+    # seeded file also keeps
+    # the app from prompting
+    # interactively for
+    # configuration when it
+    # does not detect Docker.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data/.config/Recipya
+        if [ ! -s /data/.config/Recipya/config.json ]; then
+          cat > /data/.config/Recipya/config.json <<'EOF'
+        {
+        	"email": {"from": "", "sendGridAPIKey": ""},
+        	"integrations": {"azureDocumentIntelligence": {"endpoint": "", "key": ""}},
+        	"server": {"autologin": false, "bypassGuide": false, "isDemo": false, "isProduction": false, "noSignups": false, "port": 8078, "url": "http://0.0.0.0"}
+        }
+        EOF
+        fi
+        exec /app/recipya s
+    # Healthcheck: busybox
+    # wget (the image has no
+    # curl) against the login
+    # page. "-Y off" disables
+    # proxy use, which
+    # BusyBox wget otherwise
+    # applies even to
+    # 127.0.0.1 despite
+    # no_proxy (verified
+    # live): exit 0 with the
+    # app up, exit 1 against
+    # a wrong port (verified
+    # live). start_period
+    # covers the first-start
+    # FDC database download
+    # from GitHub, which takes
+    # about 30 seconds on a
+    # fast connection and
+    # longer on a slow one;
+    # the app serves only
+    # after it finishes.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -Y off -q -O /dev/null http://127.0.0.1:8078/auth/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 18471
+    protocol: http
